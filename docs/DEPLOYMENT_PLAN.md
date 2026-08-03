@@ -1,5 +1,49 @@
 # Deployment plan
 
+## Resume here — state at end of 2026-08-02
+
+**Everything is deployed, enforcing, and idle at zero cost.** Nothing is
+half-applied; there is no cleanup owed before starting tomorrow.
+
+| Resource | State | Idle cost |
+|---|---|---|
+| `currency-gcp` (Cloud Run) | up, `--no-allow-unauthenticated` | none — `minScale` unset → 0 |
+| `currency_aws` (AgentCore) | `READY`, SigV4 | sessions idle out at 900s |
+| `currency-azure` (Container Apps) | up, Entra auth, `Return401` | none — **`minReplicas` set to 0 today** |
+| `currency-coordinator`, `currency-matrix` (Cloud Run jobs) | ready | none — jobs bill only while executing |
+
+Standing charges are the ACR **Basic** registry and the Log Analytics workspace
+behind the Container Apps environment. Both small, neither compute.
+
+**Two cold starts to expect, so neither is misread as a regression.** The GCP
+agent measured 14024ms on a first call today against ~1000ms warm. Azure will
+now do the same, because its `minReplicas: 1` — the setting that made it look
+like the fastest cloud — was removed *after* every latency number in this repo
+was recorded. **The hosted matrix and the mesh timings want re-running under
+the equalised setting before anything is published from them.**
+
+**Next: step 5, the AWS-rooted master.** It is the last thing before Article A.
+The code is done and hermetically tested (`coordinator/aws_origin.py`), and
+`AwsWorkloadCredentials` already resolves credentials on both ECS task roles
+and Lambda env vars, so the host choice forces no code change. What does not
+exist: any AWS-hosted master, a usable GCP workload identity pool (the existing
+`svc.id.goog` one is not it), the AWS provider and its attribute condition, the
+impersonation and invoker grants, and the deliberate Entra client secret.
+
+**Cheapest first move, and it needs no deployment.** Create the pool and
+provider with the attribute condition pinned to a *local* identity's ARN, and
+exchange a signed `GetCallerIdentity` for a Google token from the laptop. That
+exercises prediction 2's entire mechanism — including the documented trap where
+the impersonation 403 names the service account while reading like a federation
+failure — before any ECS or Lambda work exists. If it works the rest is
+mechanical; if it does not, better to know now.
+
+Two smaller debts, neither blocking: the Azure leg authorizes on audience alone
+and wants an app role, and `currency-matrix` still needs the AWS and Azure
+endpoints folded into its job definition rather than passed as execution
+overrides.
+
+
 ## RESULT, 2026-08-02: three clouds, zero long-lived secrets
 
 ```

@@ -41,20 +41,27 @@ rather than in a single column.
 Warm numbers. The first execution measured the `a2a-sdk`→GCP cell at 6912ms
 against 1056ms warm, so a cold Cloud Run container costs ~6× the whole call.
 
-**The three columns do not have the same idle behaviour, and the Azure column
-is flattered by it.** Measured, not inferred:
+**The three columns did not have the same idle behaviour when this grid was
+measured, and the Azure column is flattered by it.** Measured, not inferred:
 
-| Agent | Scales to zero? | Setting |
+| Agent | Scaled to zero *at measurement time*? | Setting |
 |---|---|---|
 | `currency-gcp` | **yes** | Cloud Run `minScale` unset → 0 |
 | `currency-azure` | **no** | Container Apps `minReplicas: 1` |
 | `currency_aws` | no min-replica knob | `idleRuntimeSessionTimeout: 900`, `maxLifetime: 28800` |
 
-So Azure's consistent 377–522ms is partly a scaling setting: it is the only one
-of the three that never sleeps. Read as "Container Apps is the fastest stack"
-this table would be wrong, and the error would be invisible — every cell is a
-real authenticated A2A call. Any published comparison has to either equalise
-`minReplicas` across the three or say this out loud.
+So Azure's consistent 377–522ms is partly a scaling setting: it was the only
+one of the three that never slept. Read as "Container Apps is the fastest
+stack" this table would be wrong, and the error would be invisible — every cell
+is a real authenticated A2A call.
+
+**`currency-azure` was set to `minReplicas: 0` on 2026-08-02, after these
+numbers were taken.** The comparison is now equalised, and the consequence is
+that **every Azure figure in this document is a warm-path number that will not
+reproduce on a first call.** Expect a cold start there from now on, as on Cloud
+Run, and do not read it as a regression — that is exactly the misreading the
+GCP column already invites at 6912ms cold against 1056ms warm. The grid wants
+re-running under the equalised setting before anything is published from it.
 
 **AgentCore is ~0.8–1.1s here, not the 18.8–25.1s the predecessor series
 measured against hosted agent runtimes** — and that is a confirmation of the

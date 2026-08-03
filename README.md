@@ -266,10 +266,12 @@ Not done:
   rests on the app being both client and resource plus the FIC's pinned
   subject. Weaker than the AWS side, which pins `:sub` explicitly. An app role
   is the fix.
-- **The three agents have different idle behaviour**, which flatters one column
-  of every latency table here: Cloud Run scales to zero, Container Apps holds
-  `minReplicas: 1`, AgentCore idles sessions at 900s. Azure is not the fastest
-  cloud; it is the one that never sleeps.
+- **Every latency here was measured with unequal idle behaviour.** Cloud Run
+  scaled to zero while Container Apps held `minReplicas: 1`, so Azure was not
+  the fastest cloud — it was the one that never slept. It was set to `0` on
+  2026-08-02, *after* the numbers were taken, so all three now scale to zero
+  and **the whole grid wants re-running before publication.** Until then, treat
+  every Azure figure as warm-path only.
 - ~~No hosted matrix.~~ **Run 2026-08-02, twice: 8/9 hosted cells pass**, every
   server authenticated. The one failure both times is ADK's client against the
   hosted ADK server — the defect this README opens with, now measured in a full
