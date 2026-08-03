@@ -20,6 +20,35 @@ only.
 All nine cells pass — but two of them only after working around a defect, and
 neither defect was visible from either vendor's own documentation or tests.
 
+### The same matrix, hosted (2026-08-02)
+
+The grid above is loopback. Run against all three *deployed* agents, from the
+coordinator's Cloud Run job, with every server authenticated — `google-id-token`
+to Cloud Run, `aws-sigv4` to AgentCore, `entra-fic` to Container Apps:
+
+| client \ server | GCP (Cloud Run) | AWS (AgentCore) | Azure (Container Apps) |
+|---|---|---|---|
+| `a2a-sdk` | ok 1056ms | ok 1050ms | ok 443ms |
+| `agent-framework` `A2AAgent` | ok 412ms | ok 885ms | ok 377ms |
+| `google-adk` `RemoteA2aAgent` | **transport** | ok 833ms | ok 407ms |
+
+**8/9.** Two executions, and the same cell fails in both: ADK's client against
+the hosted ADK server, `cannot reach ... All connection attempts failed` — the
+matrix classifying it as `transport` rather than as a generic failure, which is
+the instrument working. That is finding 2 reproducing in a full hosted grid
+rather than in a single column.
+
+Warm numbers. The first execution measured the `a2a-sdk`→GCP cell at 6912ms
+against 1056ms warm, so a cold Cloud Run container costs ~6× the whole call.
+
+**AgentCore is ~0.8–1.1s here, not the 18.8–25.1s the predecessor series
+measured against hosted agent runtimes** — and that is a confirmation of the
+predecessor's own explanation, not a contradiction of it. The claim was that
+the A2A leg tracks *the remote's model and runtime*, not the protocol. These
+cells are `direct`-brain, so the model term is zero and what remains is the
+runtime. Removing the model removes ~95% of the hosted-runtime latency, which
+is a sharper statement of the original finding than the original run could make.
+
 ## Finding 1: a completed Task carries the answer in a different field per vendor
 
 The headline result. Both ADK and Agent Framework return a `Task` in

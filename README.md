@@ -263,8 +263,11 @@ Not done:
   never checks the result — so that leg proves a credential can be minted, not
   that it is required. The mesh's keyless claim covers two legs of three until
   ingress is closed. Finding 10 in [`docs/INTEROP.md`](docs/INTEROP.md).
-- **No hosted matrix.** The 3×3 grid above is loopback and direct-brain; the
-  deployed numbers are single cold runs of the mesh, not of the matrix.
+- ~~No hosted matrix.~~ **Run 2026-08-02, twice: 8/9 hosted cells pass**, every
+  server authenticated. The one failure both times is ADK's client against the
+  hosted ADK server — the defect this README opens with, now measured in a full
+  grid rather than one column. See [`docs/INTEROP.md`](docs/INTEROP.md). The
+  grid printed above is still the local one.
 - **Consensus latency beats the sum but misses ≈ max(legs) by about a second**,
   and the per-leg numbers under-report. Measured over five deployed executions:
   the legs *are* concurrent — solo, each leg's elapsed equals its own latency,

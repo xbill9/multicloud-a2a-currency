@@ -348,7 +348,43 @@ reproduces — and that the client it breaks is ADK's own.
 This is the project's thesis reproducing on schedule. Code-complete plus a
 green suite was, again, not a result.
 
-## 4. Re-run the matrix hosted, and expect it to move
+## 4. Re-run the matrix hosted, and expect it to move — **DONE 2026-08-02**
+
+Two executions of the full 3×3 against all three deployed agents, issued from
+the `currency-matrix` Cloud Run job with every server authenticated. **8/9**,
+the same cell failing both times:
+
+```
+client \ server  gcp               aws               azure
+a2a-sdk          ok 1056ms         ok 1050ms         ok 443ms
+agent-framework  ok 412ms          ok 885ms          ok 377ms
+google-adk       transport         ok 833ms          ok 407ms
+
+auth: aws=aws-sigv4, azure=entra-fic, gcp=google-id-token
+failures:
+  google-adk -> gcp: cannot reach https://currency-gcp-...run.app: All connection attempts failed
+```
+
+Three things worth carrying forward:
+
+- **The failing cell is ADK against ADK**, hosted — finding 2 in a full grid.
+  The job exits 1, which is the fix from "found by deploying" working: a run
+  with a dead cell no longer reports green.
+- **Cold start dominates a single reading.** The first execution put
+  `a2a-sdk`→GCP at 6912ms against 1056ms warm.
+- **The prediction of 18.8–25.1s to a hosted agent runtime did not reproduce,
+  and should not have.** AgentCore lands at 0.8–1.1s because these cells are
+  `direct`-brain. The predecessor's own explanation was that the leg tracks the
+  remote's *model and runtime*; zero out the model and ~95% of it goes away.
+  That is the finding confirmed, not overturned — and it is the argument for
+  keeping `direct` as the matrix brain.
+
+No job definition was mutated to get this: `gcloud run jobs execute` takes
+`--args` and `--update-env-vars` overrides, so the hosted grid ran without the
+`currency-matrix` job permanently gaining the AWS and Azure endpoints. Folding
+them in permanently is the remaining chore.
+
+### Original plan
 
 Current cells are 7–864 ms because everything is local and `direct`-brain. The
 predecessor series measured 1.7–2.1 s to a Cloud Run container and 18.8–25.1 s
