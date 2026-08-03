@@ -607,6 +607,7 @@ AUTH_MODES = (
     "aws-sigv4",
     "entra-fic",
     "gcp-wif-aws",
+    "aws-sigv4-workload",
     "entra-client-secret",
 )
 
@@ -614,10 +615,19 @@ AUTH_MODES = (
 #: one that does, and the distinction is reported per leg rather than inferred,
 #: because "which legs were keyless" is the claim this project has to back.
 KEYLESS_MODES = frozenset(
-    {"none", "google-id-token", "aws-sigv4", "entra-fic", "gcp-wif-aws"}
+    {
+        "none",
+        "google-id-token",
+        "aws-sigv4",
+        "entra-fic",
+        "gcp-wif-aws",
+        "aws-sigv4-workload",
+    }
 )
 
-_AWS_ROOTED_MODES = frozenset({"gcp-wif-aws", "entra-client-secret"})
+_AWS_ROOTED_MODES = frozenset(
+    {"gcp-wif-aws", "aws-sigv4-workload", "entra-client-secret"}
+)
 
 
 def _require(peer: str, mode: str, name: str) -> str:

@@ -29,6 +29,7 @@ from coordinator.auth import (
 from coordinator.aws_origin import (
     _TARGET_RESOURCE_HEADER,
     AwsWorkloadCredentials,
+    AwsWorkloadSigV4Auth,
     EntraClientSecretAuth,
     GcpFederatedIdTokenAuth,
 )
@@ -517,3 +518,97 @@ def _form(request: httpx.Request) -> list[tuple[str, str]]:
     from urllib.parse import parse_qsl
 
     return parse_qsl(request.content.decode())
+
+
+# --------------------------------------------------------------------------
+# AWS -> AWS, the leg the seam was missing
+# --------------------------------------------------------------------------
+
+
+def _workload_env(monkeypatch) -> None:
+    """A Lambda-style role, served through the environment.
+
+    The container URIs are cleared deliberately: ``_resolve`` tries them first,
+    mirroring the AWS SDKs' own precedence, so one left set by an earlier test
+    silently wins over the keys set here and the failure surfaces 15s later as
+    a connect timeout to 169.254.170.2.
+    """
+    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", raising=False)
+    monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAWORKLOAD")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "workload-secret")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "workload-session-token")
+
+
+@pytest.mark.asyncio
+async def test_aws_rooted_sigv4_signs_with_the_runtimes_own_role(monkeypatch):
+    """No exchange: the ambient role signs directly, unlike the GCP-rooted leg."""
+    _workload_env(monkeypatch)
+    auth = AwsWorkloadSigV4Auth(region="us-west-2")
+
+    request = httpx.Request("POST", "https://bedrock-agentcore.us-west-2.amazonaws.com/x/")
+    flow = auth.async_auth_flow(request)
+    signed = await flow.__anext__()
+
+    authorization = signed.headers["Authorization"]
+    assert authorization.startswith("AWS4-HMAC-SHA256 Credential=AKIAWORKLOAD/")
+    assert "/us-west-2/bedrock-agentcore/aws4_request" in authorization
+    # The session token rides as a header, not inside the credential scope.
+    assert signed.headers["x-amz-security-token"] == "workload-session-token"
+
+
+@pytest.mark.asyncio
+async def test_aws_rooted_sigv4_signs_the_agentcore_session_header(monkeypatch):
+    """The header AgentCore requires must be inside the signature, not beside it."""
+    _workload_env(monkeypatch)
+    auth = AwsWorkloadSigV4Auth(
+        region="us-west-2",
+        extra_headers={"X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": "s" * 40},
+    )
+
+    request = httpx.Request("POST", "https://bedrock-agentcore.us-west-2.amazonaws.com/x/")
+    signed = await auth.async_auth_flow(request).__anext__()
+
+    assert signed.headers["X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"] == "s" * 40
+    signed_headers = signed.headers["Authorization"].split("SignedHeaders=")[1].split(",")[0]
+    assert "x-amzn-bedrock-agentcore-runtime-session-id" in signed_headers
+
+
+@pytest.mark.asyncio
+async def test_aws_rooted_sigv4_makes_no_network_call_before_signing(monkeypatch):
+    """The whole point of this leg: two round trips from GCP, zero from AWS."""
+    _workload_env(monkeypatch)
+
+    def explode(*args, **kwargs):  # pragma: no cover - fails the test if reached
+        raise AssertionError("this leg must not touch the network to sign")
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", explode)
+    auth = AwsWorkloadSigV4Auth(region="us-west-2")
+    request = httpx.Request("POST", "https://bedrock-agentcore.us-west-2.amazonaws.com/x/")
+
+    signed = await auth.async_auth_flow(request).__anext__()
+    assert "Authorization" in signed.headers
+
+
+def test_aws_rooted_sigv4_is_registered_as_keyless_and_aws_rooted(monkeypatch):
+    """A mode absent from the registry is a leg the master silently cannot make."""
+    monkeypatch.setenv("AWS_A2A_AUTH", "aws-sigv4-workload")
+    monkeypatch.setenv("AWS_A2A_REGION", "us-west-2")
+    _workload_env(monkeypatch)
+
+    auth = credentials_for("aws", "https://bedrock-agentcore.us-west-2.amazonaws.com/x/")
+
+    assert auth_mode(auth) == "aws-sigv4-workload"
+    assert is_keyless("aws-sigv4-workload")
+
+
+def test_aws_rooted_sigv4_requires_its_region(monkeypatch):
+    """Region is part of the credential scope; a wrong one denies on signature."""
+    monkeypatch.setenv("AWS_A2A_AUTH", "aws-sigv4-workload")
+    monkeypatch.delenv("AWS_A2A_REGION", raising=False)
+    _workload_env(monkeypatch)
+
+    with pytest.raises(AdapterError) as exc:
+        credentials_for("aws", "https://bedrock-agentcore.us-west-2.amazonaws.com/x/")
+
+    assert "AWS_A2A_REGION" in str(exc.value)

@@ -496,6 +496,52 @@ Report the auth mode per leg for both runs, as `MeshRun.auth_modes` already
 does. A leg that silently fell back to unauthenticated must not read as
 federated — that is the whole evidentiary basis of the comparison.
 
+### Progress 2026-08-03 — GCP trust built, one code gap closed, one blocker found
+
+**Built in GCP**, and this half is done:
+
+| Resource | Value |
+|---|---|
+| pool | `currency-mesh-aws` (project `aisprint-491218`) |
+| provider | `currency-mesh-master`, AWS account `106059658660` |
+| attribute mapping | `google.subject=assertion.arn`, `attribute.aws_role=assertion.arn.extract('assumed-role/{role}/')` |
+| attribute condition | `attribute.aws_role=='currency-mesh-master'` — the **role** is pinned, not merely the account |
+| impersonation | `roles/iam.serviceAccountTokenCreator` on `currency-coordinator@` for that principalSet |
+
+**Built in AWS:** role `currency-mesh-master`, trusted by `ecs-tasks.amazonaws.com`
+for the deployed master and by the account root for local proving.
+
+**Finding 11 — the seam had no AWS → AWS mode.** Discovered by trying to run
+this step. `aws-sigv4-workload` and `AwsWorkloadSigV4Auth` now close it, with
+five tests. See `docs/INTEROP.md`; the short version is that the GCP-rooted
+signer hard-codes an `AssumeRoleWithWebIdentity` preamble that an AWS-rooted
+master cannot perform and does not need. Suite is 111 collected, 100 passed,
+11 skipped.
+
+**Blocked: nothing has been exchanged against Google yet.** The plan's cheap
+de-risk — prove the exchange from a laptop before building AWS hosting — does
+not work here, for a reason worth recording rather than working around:
+
+- **The local AWS credential is the account root**, and *"roles may not be
+  assumed by root accounts"*. So the laptop cannot present the assumed-role ARN
+  the provider condition pins.
+- A root-pinned provider (`laptop-proving`, still present) was created to prove
+  the mechanism instead, and it is a legitimate test of everything except the
+  role condition. It could not be run either: the only way to hand root's static
+  keys to the resolver is to export them into the environment, and that is both
+  the anti-pattern this project exists to avoid and blocked here by policy.
+
+So the remaining work is genuinely gated on **AWS compute with a role
+attached**, which was always required — the de-risk was optional and is now
+known not to be available. Next: ECS Fargate `run-task`, reusing the existing
+ARM64 image, which already contains `coordinator` and `clients`, with a command
+override. Task role `currency-mesh-master`; it still needs
+`bedrock-agentcore:InvokeAgentRuntime` and `GetAgentCard` for the AWS → AWS leg.
+
+**Clean-up owed:** delete the `laptop-proving` provider and its
+`principal://...subject/...root` binding once the ECS path works. A root-pinned
+federation provider is not something to leave in place.
+
 ### Built, 2026-08-02 — code only, nothing exchanged
 
 `coordinator/aws_origin.py`, plus two modes in the registry and 20 tests

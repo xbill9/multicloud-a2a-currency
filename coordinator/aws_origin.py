@@ -168,6 +168,72 @@ class AwsWorkloadCredentials:
             ) from exc
 
 
+class AwsWorkloadSigV4Auth(httpx.Auth):
+    """AWS -> AWS. Sign with the runtime's own role. No exchange at all.
+
+    Found missing by trying to run step 5 rather than by reading the seam. The
+    registry had an AWS-rooted mode for GCP and one for Azure and none for AWS
+    itself, so an AWS-rooted master could reach two of the three agents -- the
+    gap sitting on the leg that ought to be the easiest of the three.
+
+    The cause is that ``coordinator.auth.AwsSigV4Auth`` hard-codes credential
+    *acquisition* (metadata mint -> ``AssumeRoleWithWebIdentity``) rather than
+    taking a resolver, because from Google there is no AWS identity to start
+    from. An AWS-rooted master already is an AWS principal, so the same
+    destination costs **two network round trips from one root and none from the
+    other** -- the asymmetry step 5 exists to measure, showing up on the
+    shortest leg rather than the longest.
+
+    ``_sign_request`` is shared with the GCP-rooted signer, so the canonical
+    path double-encoding fixed in finding 9 is inherited here rather than
+    reimplemented.
+    """
+
+    #: SigV4 signs a hash of the body, so httpx must materialise it first.
+    requires_request_body = True
+
+    def __init__(
+        self,
+        *,
+        region: str,
+        service: str = "bedrock-agentcore",
+        extra_headers: dict[str, str] | None = None,
+        credentials: AwsWorkloadCredentials | None = None,
+        timeout_s: float = 15.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._region = region
+        self._service = service
+        self._extra_headers = extra_headers or {}
+        self._credentials = credentials or AwsWorkloadCredentials(
+            timeout_s=timeout_s, transport=transport
+        )
+
+    @property
+    def mode(self) -> str:
+        return "aws-sigv4-workload"
+
+    def sync_auth_flow(self, request: httpx.Request) -> Iterator[httpx.Request]:
+        raise RuntimeError("the mesh is async; use an httpx.AsyncClient")
+
+    async def async_auth_flow(self, request: httpx.Request):
+        credentials = await self._credentials.credentials()
+        # Set before signing and named to the signer, exactly as the GCP-rooted
+        # path does: AgentCore requires its session header on every request
+        # including the card fetch, and it has to fall inside the signature.
+        for name, value in self._extra_headers.items():
+            request.headers[name] = value
+        _sign_request(
+            request,
+            credentials=credentials,
+            region=self._region,
+            service=self._service,
+            now=datetime.now(UTC),
+            extra_signed_headers=tuple(self._extra_headers),
+        )
+        yield request
+
+
 class GcpFederatedIdTokenAuth(httpx.Auth):
     """AWS -> GCP. Keyless, and notably without minting a JWT anywhere.
 
@@ -490,6 +556,16 @@ def build(peer: str, mode: str, endpoint: str) -> httpx.Auth:
     cloud the master happens to be running in.
     """
     prefix = peer.upper()
+
+    if mode == "aws-sigv4-workload":
+        from coordinator.auth import _agentcore_headers
+
+        service = os.getenv(f"{prefix}_A2A_SIGNING_SERVICE", "bedrock-agentcore")
+        return AwsWorkloadSigV4Auth(
+            region=_require(peer, mode, f"{prefix}_A2A_REGION"),
+            service=service,
+            extra_headers=_agentcore_headers(prefix) if service == "bedrock-agentcore" else None,
+        )
 
     if mode == "gcp-wif-aws":
         return GcpFederatedIdTokenAuth(

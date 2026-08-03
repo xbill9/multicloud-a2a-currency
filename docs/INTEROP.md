@@ -549,6 +549,55 @@ fell back to unauthenticated must not read as federated* — needs its mirror:
 **a leg whose server enforces nothing must not read as authenticated.** The
 evidence for an authenticated leg is the negative control, not the mode string.
 
+## Finding 11: the credential seam had no AWS → AWS leg
+
+Found 2026-08-03 by starting step 5, and not findable by reading the module —
+`coordinator/aws_origin.py` is titled "the outbound legs of an AWS-rooted
+master" and implements two of them, which reads as complete until you count the
+agents. The registry had:
+
+| root | → GCP | → AWS | → Azure |
+|---|---|---|---|
+| GCP (Cloud Run) | `google-id-token` | `aws-sigv4` | `entra-fic` |
+| AWS | `gcp-wif-aws` | **nothing** | `entra-client-secret` |
+
+So an AWS-rooted master could reach two of the three agents, and the gap sat on
+the leg that ought to be easiest — AWS calling AWS.
+
+**The cause is that the GCP-rooted signer hard-codes credential *acquisition*,
+not just signing.** `AwsSigV4Auth` requires a `role_arn` and a Google
+`WorkloadIdentity`, because from Cloud Run there is no AWS identity to start
+from: it must mint an OIDC token and trade it through
+`AssumeRoleWithWebIdentity` before it can sign anything. An AWS-rooted master
+already *is* an AWS principal, so that entire preamble is not merely
+unnecessary, it is impossible — there is no metadata server to mint from.
+
+`AwsWorkloadSigV4Auth` adds the missing mode, `aws-sigv4-workload`. It reuses
+`_sign_request`, so finding 9's canonical-path double-encoding is inherited
+rather than reimplemented, and it resolves credentials through
+`AwsWorkloadCredentials`, which already handled ECS and Lambda.
+
+**The measurement this hands step 5 is better than the one that was planned.**
+The same destination, from two roots: two network round trips from GCP and
+**zero** from AWS — a local signature and nothing else. A test asserts that by
+making `httpx.AsyncClient.send` raise, so a future change that reintroduces a
+fetch fails loudly rather than quietly costing a round trip.
+
+The general shape, for the fourth time here: **a seam looks complete when you
+read what it implements and incomplete only when you count what it must
+reach.** Two of three is exactly the shape that survives review.
+
+### Found alongside: credential precedence beats explicit configuration
+
+The first version of the new tests failed with a 15-second connect timeout to
+`169.254.170.2`, because `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` was still set
+from an earlier test in the same file. `_resolve` tries the container endpoints
+before the environment keys — correctly, mirroring the AWS SDKs — so a stale
+ECS variable silently outranks credentials set right next to it, and the denial
+names an unreachable link-local address rather than the precedence rule.
+Deployed, this is the failure mode where a task with a role attached ignores
+the credentials you configured.
+
 ## What is deliberately not claimed
 
 - Latencies in the nine-cell matrix are local and direct-brain. They measure
