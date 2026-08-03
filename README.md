@@ -256,13 +256,19 @@ Done and verified:
 
 Not done:
 
-- **One of the three legs does not enforce its credential.** Measured
-  2026-08-02: unauthenticated, Cloud Run and AgentCore both answer **403**;
-  Container Apps answers **200** on `/health` and on the agent card. The Entra
-  exchange is real and fails loudly if Entra refuses it, but the Azure endpoint
-  never checks the result — so that leg proves a credential can be minted, not
-  that it is required. The mesh's keyless claim covers two legs of three until
-  ingress is closed. Finding 10 in [`docs/INTEROP.md`](docs/INTEROP.md).
+- **The Azure leg now denies, but is not yet proven to admit.** It served its
+  card to anyone until 2026-08-02; Container Apps auth is now enabled with
+  `Return401` and an unauthenticated fetch returns **401**, against **403** for
+  Cloud Run and AgentCore. The positive control — the federated coordinator
+  still completing a quote — has not been run. Half-verified, and stated that
+  way deliberately. Finding 10 in [`docs/INTEROP.md`](docs/INTEROP.md).
+- **Still audience-only on that leg.** No `roles` claim, so authorization rests
+  on the app being both client and resource plus the FIC's pinned subject.
+  Weaker than the AWS side. An app role is the fix.
+- **The three agents have different idle behaviour**, which flatters one column
+  of every latency table here: Cloud Run scales to zero, Container Apps holds
+  `minReplicas: 1`, AgentCore idles sessions at 900s. Azure is not the fastest
+  cloud; it is the one that never sleeps.
 - ~~No hosted matrix.~~ **Run 2026-08-02, twice: 8/9 hosted cells pass**, every
   server authenticated. The one failure both times is ADK's client against the
   hosted ADK server — the defect this README opens with, now measured in a full

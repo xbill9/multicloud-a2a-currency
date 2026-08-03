@@ -41,6 +41,21 @@ rather than in a single column.
 Warm numbers. The first execution measured the `a2a-sdk`→GCP cell at 6912ms
 against 1056ms warm, so a cold Cloud Run container costs ~6× the whole call.
 
+**The three columns do not have the same idle behaviour, and the Azure column
+is flattered by it.** Measured, not inferred:
+
+| Agent | Scales to zero? | Setting |
+|---|---|---|
+| `currency-gcp` | **yes** | Cloud Run `minScale` unset → 0 |
+| `currency-azure` | **no** | Container Apps `minReplicas: 1` |
+| `currency_aws` | no min-replica knob | `idleRuntimeSessionTimeout: 900`, `maxLifetime: 28800` |
+
+So Azure's consistent 377–522ms is partly a scaling setting: it is the only one
+of the three that never sleeps. Read as "Container Apps is the fastest stack"
+this table would be wrong, and the error would be invisible — every cell is a
+real authenticated A2A call. Any published comparison has to either equalise
+`minReplicas` across the three or say this out loud.
+
 **AgentCore is ~0.8–1.1s here, not the 18.8–25.1s the predecessor series
 measured against hosted agent runtimes** — and that is a confirmation of the
 predecessor's own explanation, not a contradiction of it. The claim was that
@@ -466,11 +481,47 @@ service account's numeric unique ID read back from
 executed for this write-up means the exchange succeeded against a real tenant.
 That is what answers open question 3.
 
-But the token arrives at an endpoint that does not check it. The card advertises
-no `securitySchemes`, and both probes above return 200. **The Azure leg proves
+But the token arrived at an endpoint that did not check it. The card advertised
+no `securitySchemes`, and both probes above returned 200. **The Azure leg proved
 the credential can be minted, not that it is required** — an unauthenticated
 fallback on that leg would look identical from the coordinator's side, because
 the mode label describes what the client attached, not what the server demanded.
+
+**Enforcement configured 2026-08-02; it now denies, and is not yet proven to
+admit.** Container Apps' built-in auth is enabled on `currency-azure` with
+`unauthenticatedClientAction: Return401`, and an unauthenticated card fetch
+returns **401**. The positive control — the federated coordinator still getting
+a quote through — has not been run yet, so this leg is currently *half*
+verified, and that is a worse state to leave undocumented than the original
+gap. Do not read the 401 as the leg working.
+
+**The configuration could not have been guessed, and the obvious guess was
+wrong.** The token was measured first, from inside the Cloud Run job:
+
+```
+aud: ee963dfd-4765-4358-87dd-1ad42ed00192      (bare GUID -- no api:// prefix)
+iss: https://sts.windows.net/40482c55-.../     (v1)
+ver: 1.0
+```
+
+Container Apps' Microsoft provider defaults to the **v2** issuer
+(`https://login.microsoftonline.com/{tenant}/v2.0`). Configured with that
+default, validation fails and the leg breaks — a working mesh traded for a
+misconfiguration, in the name of securing it. The app registration is why: no
+`identifierUris`, no exposed scopes, and `requestedAccessTokenVersion: null`,
+which yields v1 tokens whose audience is the bare client ID.
+
+Two smaller traps in the same command. `az containerapp auth microsoft update`
+rejects `--issuer` and `--tenant-id` together, so a v1 issuer must be given as
+a full URI with no tenant flag. And the `containerapp` extension prints a
+`WARNING:` line to **stdout**, so piping its "JSON" into a parser fails on line
+1 — which reads exactly like the command having failed when it succeeded.
+
+**Still audience-only, which this repo's own rule warns against.** The token
+carries no `roles` claim, so what authorizes is "any token for this audience
+from this tenant". It holds only because the app is both client and resource
+and the FIC pins the GCP service account — weaker than the AWS side, which pins
+`:sub` explicitly. An app role is the right fix.
 
 `infra/deploy_azure.sh` says so in its own `verify` output. The plan's headline
 did not carry the caveat, which is how a two-thirds result reads as a whole one.

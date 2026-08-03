@@ -38,10 +38,12 @@ Fixable: Container Apps supports a managed identity for registry pull.
 Three of the open questions are now answered — see the bottom of this file.
 Three caveats, stated because they are easy to overlook:
 
-- **Only two of the three legs enforce the credential.** Verified 2026-08-02 by
-  unauthenticated probe: Cloud Run answers **403** on both `/health` and the
-  card, AgentCore answers **403** unsigned, and Container Apps answers **200**
-  on both. The Entra exchange on the Azure leg is real and would fail loudly if
+- **Only two of the three legs are proven to enforce the credential.** Verified
+  2026-08-02 by unauthenticated probe: Cloud Run answers **403** on both
+  `/health` and the card, AgentCore answers **403** unsigned, and Container Apps
+  answered **200** on both until enforcement was configured later the same day.
+  It now returns **401** unauthenticated — but the positive control has not been
+  re-run, so treat the Azure leg as denying-but-unconfirmed rather than fixed. The Entra exchange on the Azure leg is real and would fail loudly if
   Entra refused it — but the endpoint it authenticates to does not check. That
   leg proves the credential can be *minted*, not that it is *required*, and
   `azure (entra-fic)` above is a statement about the client. See finding 10 in
