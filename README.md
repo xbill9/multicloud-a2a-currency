@@ -248,6 +248,12 @@ Done and verified:
   secret does exist in the *image-pull* path — the Azure app stores an ACR admin
   password — which GCP and AWS avoid by pulling under their runtime identities.
 
+- **All three legs deny an anonymous caller and admit the federated one.**
+  Unauthenticated: **403** from Cloud Run and AgentCore, **401** from Container
+  Apps. Authenticated: 3/3 clouds agreeing, three consecutive runs. The Azure
+  leg served its card to anyone until 2026-08-02; closing it cost nothing
+  measurable (476–506ms enforced against 468–486ms open).
+
 - **Deploying found nine interop defects that a green suite did not**, five of
   them on the AWS leg alone: AgentCore strips the `A2A-Version` header, AWS's
   own documented A2A example is a protocol version behind, discovery is a
@@ -256,15 +262,10 @@ Done and verified:
 
 Not done:
 
-- **The Azure leg now denies, but is not yet proven to admit.** It served its
-  card to anyone until 2026-08-02; Container Apps auth is now enabled with
-  `Return401` and an unauthenticated fetch returns **401**, against **403** for
-  Cloud Run and AgentCore. The positive control — the federated coordinator
-  still completing a quote — has not been run. Half-verified, and stated that
-  way deliberately. Finding 10 in [`docs/INTEROP.md`](docs/INTEROP.md).
-- **Still audience-only on that leg.** No `roles` claim, so authorization rests
-  on the app being both client and resource plus the FIC's pinned subject.
-  Weaker than the AWS side. An app role is the fix.
+- **Still audience-only on the Azure leg.** No `roles` claim, so authorization
+  rests on the app being both client and resource plus the FIC's pinned
+  subject. Weaker than the AWS side, which pins `:sub` explicitly. An app role
+  is the fix.
 - **The three agents have different idle behaviour**, which flatters one column
   of every latency table here: Cloud Run scales to zero, Container Apps holds
   `minReplicas: 1`, AgentCore idles sessions at 900s. Azure is not the fastest

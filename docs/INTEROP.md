@@ -444,7 +444,7 @@ open question 4 asked for. The three platforms do three different things:
 |---|---|---|---|
 | `currency-gcp` | Cloud Run | **403** | **403** |
 | `currency_aws` | AgentCore Runtime | **403** on `POST /invocations/` | **403** `{"message":"Missing Authentication Token"}` |
-| `currency-azure` | Container Apps | **200** | **200**, and the card advertises no `securitySchemes` |
+| `currency-azure` | Container Apps | **200** → **401** once enforced | **200** → **401**; the card still advertises no `securitySchemes` |
 
 On AgentCore that 403 is the *unsigned* rejection, which is not the same denial
 as finding 8: a request with no SigV4 at all never reaches authorization, while
@@ -487,13 +487,25 @@ the credential can be minted, not that it is required** — an unauthenticated
 fallback on that leg would look identical from the coordinator's side, because
 the mode label describes what the client attached, not what the server demanded.
 
-**Enforcement configured 2026-08-02; it now denies, and is not yet proven to
-admit.** Container Apps' built-in auth is enabled on `currency-azure` with
-`unauthenticatedClientAction: Return401`, and an unauthenticated card fetch
-returns **401**. The positive control — the federated coordinator still getting
-a quote through — has not been run yet, so this leg is currently *half*
-verified, and that is a worse state to leave undocumented than the original
-gap. Do not read the 401 as the leg working.
+**Closed 2026-08-02, and verified in both directions.** Container Apps' built-in
+auth is enabled on `currency-azure` with
+`unauthenticatedClientAction: Return401`:
+
+| control | result |
+|---|---|
+| unauthenticated card fetch | **401** |
+| unauthenticated `/health` | **401** |
+| federated coordinator, three consecutive runs | **3/3 clouds, agreed** |
+
+So all three legs now deny an anonymous caller and admit the federated one, and
+the mesh's keyless claim is measured on every leg rather than on two of three.
+
+**Enforcement is free on the warm path.** The Azure leg measures 476–506ms with
+validation on, against 468–486ms with it off — inside the run-to-run spread.
+The one enforced run that looked expensive (808ms) was the first request after
+the revision restart, not the sidecar. Worth stating because "we left it open
+for latency" is the usual reason this gap exists, and here it would have bought
+nothing.
 
 **The configuration could not have been guessed, and the obvious guess was
 wrong.** The token was measured first, from inside the Cloud Run job:

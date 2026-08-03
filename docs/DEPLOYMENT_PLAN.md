@@ -38,12 +38,13 @@ Fixable: Container Apps supports a managed identity for registry pull.
 Three of the open questions are now answered — see the bottom of this file.
 Three caveats, stated because they are easy to overlook:
 
-- **Only two of the three legs are proven to enforce the credential.** Verified
-  2026-08-02 by unauthenticated probe: Cloud Run answers **403** on both
-  `/health` and the card, AgentCore answers **403** unsigned, and Container Apps
-  answered **200** on both until enforcement was configured later the same day.
-  It now returns **401** unauthenticated — but the positive control has not been
-  re-run, so treat the Azure leg as denying-but-unconfirmed rather than fixed. The Entra exchange on the Azure leg is real and would fail loudly if
+- **All three legs now enforce, verified in both directions 2026-08-02.**
+  Unauthenticated: **403** from Cloud Run on `/health` and the card, **403**
+  unsigned from AgentCore, **401** from Container Apps. Authenticated: 3/3
+  agreeing across three consecutive runs. Container Apps answered **200** on
+  both probes until enforcement was configured the same day — that gap is
+  written up as finding 10 in `docs/INTEROP.md`, and the fix cost no measurable
+  latency. The Entra exchange on the Azure leg is real and would fail loudly if
   Entra refused it — but the endpoint it authenticates to does not check. That
   leg proves the credential can be *minted*, not that it is *required*, and
   `azure (entra-fic)` above is a statement about the client. See finding 10 in
@@ -105,17 +106,20 @@ brains: the hosted matrix (step 4) has not been run.
 Work in this order. Each step's output is what makes the next step meaningful.
 
 > **Current scope, in order:** ~~deploy the AWS agent (3.2)~~ → ~~deploy the
-> Azure agent (3.3)~~ → **close the Azure ingress so its credential is
-> enforced** → re-run mesh and matrix hosted with the GCP master (4) → move the
-> master to AWS and compare (5) → write Article A. Nothing else. Step 6 and
-> `MESH_PLAN.md` are parked banks, not queues.
+> Azure agent (3.3)~~ → ~~close the Azure ingress~~ → ~~re-run mesh and matrix
+> hosted with the GCP master (4)~~ → **move the master to AWS and compare (5)**
+> → write Article A. Nothing else. Step 6 and `MESH_PLAN.md` are parked banks,
+> not queues.
 >
-> The new head of the queue is not a new feature: it is the third leg's
-> negative control, without which the article's central claim is measured on
-> two legs and asserted on the third.
+> Everything up to step 5 is now measured. **Step 5 is the point, and it is the
+> only thing between here and the article.** Three agents stay fixed; the master
+> is the variable. `coordinator/aws_origin.py` is written and hermetically
+> tested; no token has been exchanged from an AWS root, and no AWS-hosted master
+> exists.
 >
-> Step 5 is still the point. Three agents stay fixed; **the master is the
-> variable.**
+> Two smaller debts, neither blocking: the Azure leg is audience-only and wants
+> an app role, and `currency-matrix` still needs the AWS and Azure endpoints
+> folded into its job definition rather than passed as execution overrides.
 
 ## 1. Decide hosting, because it decides the auth bill
 
